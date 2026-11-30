@@ -1,4 +1,4 @@
-﻿using EjderyaFramework.Business.Abstract;
+using EjderyaFramework.Business.Abstract;
 using EjderyaFramework.Business.ValidationRules.FluentValidation;
 using EjderyaFramework.Core.Validation.FluentValidation;
 using EjderyaFramework.DataAccess.Abstract;
@@ -25,7 +25,6 @@ namespace EjderyaFramework.Business.Concrete.Manager
     public class ProductManager : IProductService
     {
         private IProductDal _productDal;
-        private IProductDal @object;
         private readonly IMapper _mapper;
         public ProductManager(IProductDal productDal, IMapper mapper)
         {
@@ -33,15 +32,18 @@ namespace EjderyaFramework.Business.Concrete.Manager
             _mapper = mapper;
         }
 
-        public ProductManager(IProductDal @object)
+        public ProductManager(IProductDal productDal)
         {
-            this.@object = @object;
+            _productDal = productDal;
         }
 
         [FluentValidationAspect(typeof(ProductValidatior))]
         [CacheRemoveAspect(typeof(MemoryCacheManager))]
         public Product Add(Product product)
         {
+#if !POSTSHARP
+            ValidatorTool.FluentValidate(new ProductValidatior(), product);
+#endif
             return _productDal.Add(product);
         }
 
@@ -78,6 +80,9 @@ namespace EjderyaFramework.Business.Concrete.Manager
         [FluentValidationAspect(typeof(ProductValidatior))]
         public Product Update(Product product)
         {
+#if !POSTSHARP
+            ValidatorTool.FluentValidate(new ProductValidatior(), product);
+#endif
             return _productDal.Update(product);
         }
 
@@ -85,6 +90,10 @@ namespace EjderyaFramework.Business.Concrete.Manager
         [FluentValidationAspect(typeof(ProductValidatior))]
         public void TransactionalOperation(Product product1, Product product2)
         {
+#if !POSTSHARP
+            ValidatorTool.FluentValidate(new ProductValidatior(), product1);
+            ValidatorTool.FluentValidate(new ProductValidatior(), product2);
+#endif
             _productDal.Add(product1);
             // Business Codes
             _productDal.Update(product2);
