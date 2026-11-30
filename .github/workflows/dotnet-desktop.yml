@@ -44,20 +44,32 @@ jobs:
             $env:SOLUTION_PATH,
             "/m",
             "/p:Configuration=$env:Configuration",
-            "/p:Platform=Any CPU",
-            "/p:TypeScriptCompileBlocked=true"
+            "/p:TypeScriptCompileBlocked=true",
+            "/fl",
+            "/flp:logfile=msbuild-errors.log;errorsonly"
           )
 
           if ([string]::IsNullOrWhiteSpace($env:POSTSHARP_LICENSE)) {
             Write-Host "POSTSHARP_LICENSE tanımlı değil; derleme SkipPostSharp=True ile çalıştırılıyor."
             $msbuildArgs += "/p:SkipPostSharp=True"
+            $msbuildArgs += "/p:InjectPostSharp=False"
           } else {
             $msbuildArgs += "/p:SkipPostSharp=False"
             $msbuildArgs += "/p:PostSharpLicense=$env:POSTSHARP_LICENSE"
           }
 
           msbuild @msbuildArgs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $buildExit = $LASTEXITCODE
+          if ($buildExit -ne 0) {
+            if (Test-Path "msbuild-errors.log") {
+              Get-Content "msbuild-errors.log" | Select-Object -First 30 | ForEach-Object {
+                if (-not [string]::IsNullOrWhiteSpace($_)) {
+                  Write-Output "::error title=MSBuild::$_"
+                }
+              }
+            }
+            exit $buildExit
+          }
 
       - name: Run unit tests (Business.Tests & MvcWebUI.Tests)
         shell: pwsh
@@ -67,7 +79,8 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vstest = & $vswhere -latest -products * -find "**\TestWindow\vstest.console.exe" | Select-Object -First 1
           if (-not $vstest) {
-            throw "vstest.console.exe bulunamadı."
+            Write-Output "::error title=VSTest::vstest.console.exe bulunamadı."
+            exit 1
           }
 
           $testAssemblies = @(
@@ -75,8 +88,17 @@ jobs:
             "EjderyaFramework.MvcWebUI.Tests\bin\$env:Configuration\EjderyaFramework.MvcWebUI.Tests.dll"
           )
 
-          & $vstest @testAssemblies /Logger:"trx;LogFileName=test-results-$env:Configuration.trx"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $vstestOut = & $vstest @testAssemblies /Logger:"trx;LogFileName=test-results-$env:Configuration.trx" 2>&1
+          $testExit = $LASTEXITCODE
+          $vstestOut | ForEach-Object { Write-Host $_ }
+          if ($testExit -ne 0) {
+            $vstestOut | Select-Object -Last 25 | ForEach-Object {
+              if (-not [string]::IsNullOrWhiteSpace("$_")) {
+                Write-Output "::error title=VSTest::$_"
+              }
+            }
+            exit $testExit
+          }
 
       - name: Upload test results
         if: always()
